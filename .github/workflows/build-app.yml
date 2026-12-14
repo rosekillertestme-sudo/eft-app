@@ -30,7 +30,7 @@ jobs:
           <section><h1>سرورها</h1><div class="r"><b>AUTO · کمترین پینگ</b><span>—</span></div>
           <button onclick="soon(3)">آزمایش پینگ</button><button onclick="soon(3)">افزودن لینک اشتراک</button></section>
           <section><h1>حساب من</h1><div class="r"><b>حجم باقی‌مانده</b><span>—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span>—</span></div>
-          <button onclick="location.href='https://t.me/mob_eftekhar'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@mob_eftekhar</div></section>
+          <button onclick="location.href='https://t.me/eftvpn'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@mob_eftekhar</div></section>
           <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
           <script>
           function tab(n){for(const s of ['section','nav button'])document.querySelectorAll(s).forEach((e,i)=>e.classList.toggle('on',i===n))}
