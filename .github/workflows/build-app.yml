@@ -1,0 +1,96 @@
+name: EFT App
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Create project
+        run: |
+          A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi
+          LOGO=$(ls *.png | head -1); cp "$LOGO" $A/assets/logo.png; cp "$LOGO" $A/res/drawable-nodpi/icon.png
+          cat > $A/assets/index.html <<'EOF'
+          <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          body{margin:0;background:#070c18;color:#f2f6ff;font:15px/1.7 sans-serif}
+          section{display:none;flex-direction:column;gap:14px;padding:28px 20px 90px}section.on{display:flex}
+          button{min-height:48px;border:0;border-radius:14px;font:inherit;font-weight:700;color:#fff;background:#0b63ce}
+          .r{display:flex;justify-content:space-between;gap:12px;background:#0f1a2e;border:1px solid #22365c;border-radius:16px;padding:16px}
+          .m{color:#9fb3d1;font-size:13px;text-align:center}h1{margin:0;font-size:24px}
+          #go{width:190px;height:190px;border-radius:50%;border:10px solid #12305e;font-size:28px;align-self:center}
+          nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:12px;background:#070c18}nav button{flex:1;background:#0f1a2e}nav button.on{background:#0b63ce}
+          </style>
+          <section class="on"><img src="logo.png" alt="EFT VPN" style="width:150px;height:150px;border-radius:50%;align-self:center">
+          <div class="m">وصل نیستید</div><button id="go" onclick="soon(2)">اتصال</button>
+          <div class="r"><b>بهترین سرور (خودکار)</b><span>—</span></div><div class="r"><b>مانده حساب</b><span>—</span></div></section>
+          <section><h1>سرورها</h1><div class="r"><b>AUTO · کمترین پینگ</b><span>—</span></div>
+          <button onclick="soon(3)">آزمایش پینگ</button><button onclick="soon(3)">افزودن لینک اشتراک</button></section>
+          <section><h1>حساب من</h1><div class="r"><b>حجم باقی‌مانده</b><span>—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span>—</span></div>
+          <button onclick="location.href='https://t.me/mob_eftekhar'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@mob_eftekhar</div></section>
+          <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
+          <script>
+          function tab(n){for(const s of ['section','nav button'])document.querySelectorAll(s).forEach((e,i)=>e.classList.toggle('on',i===n))}
+          function soon(n){alert('این بخش در مرحله '+n+' اضافه می‌شود')}
+          </script></html>
+          EOF
+          cat > $A/java/ir/eftekhar/app/MainActivity.java <<'EOF'
+          package ir.eftekhar.app;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import android.widget.FrameLayout;
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.setBackgroundColor(0xFF070C18);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.setWebChromeClient(new WebChromeClient());
+              w.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) {}
+                  return true;
+                }
+              });
+              FrameLayout f = new FrameLayout(this);
+              f.setBackgroundColor(0xFF070C18);
+              f.setFitsSystemWindows(true);
+              f.addView(w);
+              setContentView(f);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+          cat > $A/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'ir.eftekhar.app'
+            compileSdk 35
+            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode 1; versionName '0.1' }
+          }
+          EOF
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'eft-app'
+          include ':app'
+          EOF
+          echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: EFT-App, path: app/build/outputs/apk/debug/app-debug.apk}
