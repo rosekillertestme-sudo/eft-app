@@ -15,6 +15,12 @@ jobs:
         run: |
           A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi app/libs
           LOGO=$(ls *.png | head -1); cp "$LOGO" $A/assets/logo.png; cp "$LOGO" $A/res/drawable-nodpi/icon.png
+          mkdir -p $A/res/drawable
+          cat > $A/res/drawable/ic_stat.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M12,2L4,5v6c0,5.5 3.8,10.7 8,12c4.2,-1.3 8,-6.5 8,-12V5L12,2z M12,8a2.2,2.2 0,1 1,-0.01 0z M11,11h2v5h-2z"/>
+          </vector>
+          EOF
           gh release download -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D app/libs --clobber
           cat > $A/assets/index.html <<'EOF'
           <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -24,7 +30,7 @@ jobs:
           button{min-height:48px;border:0;border-radius:14px;font:inherit;font-weight:700;color:#fff;background:#0b63ce}
           .r{display:flex;justify-content:space-between;gap:12px;background:#0f1a2e;border:1px solid #22365c;border-radius:16px;padding:16px}
           .m{color:#9fb3d1;font-size:13px;text-align:center}h1{margin:0;font-size:24px}
-          select{background:#0f1a2e;color:#f2f6ff;border:1px solid #22365c;border-radius:14px;padding:12px;font:inherit}
+          input,select{background:#0f1a2e;color:#f2f6ff;border:1px solid #22365c;border-radius:14px;padding:12px;font:inherit}
           textarea{background:#0f1a2e;color:#f2f6ff;border:1px solid #22365c;border-radius:14px;padding:12px;font:inherit;min-height:90px;direction:ltr}
           #go{width:190px;height:190px;border-radius:50%;border:10px solid #12305e;font-size:26px;align-self:center}
           #go.on{background:#1b9d57;border-color:#145f3a}
@@ -32,16 +38,17 @@ jobs:
           </style>
           <section class="on"><img src="logo.png" alt="EFT VPN" style="width:130px;height:130px;border-radius:50%;align-self:center">
           <div class="m" id="st">وصل نیستید</div><button id="go" onclick="toggle()">اتصال</button>
-          <div class="r"><b>مانده حساب</b><span id="ba">—</span></div>
+          <div class="r"><b>حساب</b><span id="usr">—</span></div><div class="r"><b>مانده حساب</b><span id="ba">—</span></div>
           <select id="hs" onchange="selSub(this.value)"></select><select id="hv" onchange="selSrv(this.value)"></select>
           <button onclick="refresh()">به‌روزرسانی اشتراک</button><div class="m" id="hm"></div></section>
           <section><h1>اشتراک‌ها</h1><div id="subs" style="display:flex;flex-direction:column;gap:8px"></div>
+          <input id="rn" placeholder="نام جدید برای اشتراک انتخاب‌شده"><button onclick="renameSub()">تغییر نام اشتراک</button>
           <div class="m">افزودن: لینک اشتراک (http) یا چند لینک vless، vmess، trojan</div>
           <button onclick="Android.scan()">اسکن QR</button><button onclick="paste()">چسباندن از کلیپ‌بورد</button>
           <textarea id="lk" placeholder="https://... یا vless://..."></textarea><button onclick="saveLink()">افزودن</button>
           <h1>سرورها</h1><div class="m">برای انتخاب دستی روی سرور بزنید</div><button onclick="testAll()">تست پینگ</button>
           <div class="m" id="sv"></div><div id="list" style="display:flex;flex-direction:column;gap:8px"></div></section>
-          <section><h1>حساب من</h1><div class="r"><b>اشتراک</b><span id="an">—</span></div><div class="r"><b>حجم باقی‌مانده</b><span id="ac1">—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span id="ac2">—</span></div>
+          <section><h1>حساب من</h1><div class="r"><b>نام کاربری</b><span id="au">—</span></div><div class="r"><b>اشتراک</b><span id="an">—</span></div><div class="r"><b>حجم باقی‌مانده</b><span id="ac1">—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span id="ac2">—</span></div>
           <button onclick="location.href='https://t.me/eftvpn'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@eftvpn</div></section>
           <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
           <script>
@@ -57,6 +64,11 @@ jobs:
           const net=j.net||'tcp';if(!['tcp','ws','grpc'].includes(net))throw new Error('نوع '+net+' پشتیبانی نمی‌شود');
           out={protocol:'vmess',settings:{vnext:[{address:j.add,port:+j.port,users:[{id:j.id,alterId:+j.aid||0,security:j.scy||'auto'}]}]},
           streamSettings:stream(net,j.tls==='tls'?'tls':'none',{sni:j.sni,host:j.host,path:j.path,svc:j.path,alpn:j.alpn})}}
+          else if(link.startsWith('ss://')){let b=link.slice(5);const h=b.indexOf('#');name=h>=0?decodeURIComponent(b.slice(h+1)):'';if(h>=0)b=b.slice(0,h);b=b.split('?')[0];
+          let ui,hp;const at=b.lastIndexOf('@');if(at>=0){ui=b.slice(0,at);hp=b.slice(at+1)}else{const d=dec64(b),a2=d.lastIndexOf('@');ui=d.slice(0,a2);hp=d.slice(a2+1)}
+          ui=ui.indexOf(':')<0?dec64(decodeURIComponent(ui)):decodeURIComponent(ui);const c=ui.indexOf(':'),pi=hp.lastIndexOf(':');
+          if(c<0||pi<0)throw new Error('لینک ss نامعتبر');
+          out={protocol:'shadowsocks',settings:{servers:[{address:hp.slice(0,pi).replace(/[\[\]]/g,''),port:+hp.slice(pi+1),method:ui.slice(0,c),password:ui.slice(c+1)}]}}}
           else{const u=new URL(link),p=u.searchParams,net=p.get('type')||'tcp',sec=p.get('security')||'none';
           name=decodeURIComponent(u.hash.slice(1));const host=u.hostname.replace(/[\[\]]/g,'');
           if(!u.port)throw new Error('پورت پیدا نشد');
@@ -76,15 +88,18 @@ jobs:
           function save(){Android.saveDb(JSON.stringify(D))}
           function msg(t){$('sv').textContent=t;$('hm').textContent=t}
           function dec64(t){try{t=t.replace(/-/g,'+').replace(/_/g,'/').replace(/\s/g,'');while(t.length%4)t+='=';return decodeURIComponent(escape(atob(t)))}catch(e){return ''}}
-          function links(t){t=t.trim();if(t.indexOf('://')<0)t=dec64(t)||t;return t.split(/\r?\n/).map(x=>x.trim()).filter(x=>/^(vless|vmess|trojan):\/\//.test(x))}
+          function links(t){t=t.trim();if(t.indexOf('://')<0)t=dec64(t)||t;return t.split(/\r?\n/).map(x=>x.trim()).filter(x=>/^(vless|vmess|trojan|ss):\/\//.test(x))}
           const fa=(n,d)=>n.toLocaleString('fa-IR',{maximumFractionDigits:d||0});
           function rem(s){if(!s||!s.has)return['—','—'];const l=s.total>0?fa(Math.max(s.total-s.used,0)/1073741824,2)+' گیگ':'نامحدود';let d='—';
           if(s.exp>0){const n=Math.ceil((s.exp*1000-Date.now())/864e5);d=n>0?fa(n)+' روز':'منقضی'}return[l,d]}
-          function applySub(s,txt,h){const out=[];for(const l of links(txt)){try{const r=build(l);out.push({n:r.name||'سرور',l,p:0})}catch(e){}}
-          if(!out.length){msg('کانفیگ معتبر پیدا نشد (فقط vless، vmess، trojan با tcp/ws/grpc)');return false}
-          s.servers=out;h=h||{};
+          function applySub(s,txt,h){const out=[];let user='';for(const l of links(txt)){const i=l.indexOf('#');let rk='';if(i>=0)try{rk=decodeURIComponent(l.slice(i+1))}catch(e){}
+          if(/👤|📊|⏰/.test(rk)){const ps=rk.split('|'),p=ps.find(x=>x.indexOf('👤')>=0&&!/GB|MB|روز/i.test(x))||ps.find(x=>!/GB|MB|روز|📊|⏰/i.test(x));if(p)user=p.replace(/👤/g,'').trim();continue}
+          try{const r=build(l);out.push({n:r.name||'سرور',l,p:0})}catch(e){}}
+          if(!out.length){msg('کانفیگ معتبر پیدا نشد (فقط vless، vmess، trojan، ss با tcp/ws/grpc)');return false}
+          s.servers=out;s.user=user||s.user||'';h=h||{};
           if(h.ui){const m={};h.ui.split(';').forEach(x=>{const k=x.split('=');m[k[0].trim()]=+k[1]||0});s.used=(m.upload||0)+(m.download||0);s.total=m.total||0;s.exp=m.expire||0;s.has=true}
-          if(h.title){let t=h.title;if(t.indexOf('base64:')===0)t=dec64(t.slice(7));else try{t=decodeURIComponent(t)}catch(e){}if(t)s.name=t}
+          if(!h.title&&h.cd){const m=/filename\*?=(?:UTF-8\x27\x27)?"?([^";]+)/i.exec(h.cd);if(m)h.title=m[1]}
+          if(h.title&&!s.custom){let t=h.title;if(t.indexOf('base64:')===0)t=dec64(t.slice(7));else try{t=decodeURIComponent(t)}catch(e){}if(t)s.name=t}
           return true}
           function saveLink(){const t=$('lk').value.trim();if(!t)return;
           if(/^https?:\/\/\S+$/i.test(t)){if(D.subs.some(x=>x.url===t)){msg('این اشتراک قبلاً اضافه شده');return}
@@ -97,6 +112,7 @@ jobs:
           if(!applySub(s,txt,h))return;if(s===cs())D.pick=-1;save();drawAll();msg(s.servers.length+' سرور دریافت شد');if(s===cs())testAll()}
           function scanned(t){if(!t){msg('اسکن انجام نشد');return}$('lk').value=t;saveLink()}
           function paste(){const t=Android.paste();if(!t){msg('کلیپ‌بورد خالی است');return}$('lk').value=t;saveLink()}
+          function renameSub(){const s=cs(),v=$('rn').value.trim();if(!s||!v){msg('نام جدید را بنویسید');return}s.name=v;s.custom=true;$('rn').value='';save();drawAll();msg('نام تغییر کرد')}
           function selSub(i){D.cur=+i;D.pick=-1;save();drawAll()}
           function selSrv(i){D.pick=+i;save();drawAll()}
           function delSub(i){if(armed!==i){armed=i;msg('دوباره بزنید تا حذف شود');return}armed=-1;D.subs.splice(i,1);D.cur=Math.max(0,Math.min(D.cur,D.subs.length-1));D.pick=-1;save();drawAll();msg('حذف شد')}
@@ -106,7 +122,7 @@ jobs:
           function drawAll(){const s=cs();
           $('hs').innerHTML=D.subs.length?D.subs.map((x,i)=>'<option value="'+i+'"'+(i===D.cur?' selected':'')+'>'+esc(x.name)+'</option>').join(''):'<option>اشتراکی نیست</option>';
           $('hv').innerHTML='<option value="-1">خودکار (کمترین پینگ)</option>'+(s?s.servers.map((x,i)=>'<option value="'+i+'"'+(i===D.pick?' selected':'')+'>'+esc(x.n)+' · '+ptxt(x)+'</option>').join(''):'');
-          const r=rem(s);$('ba').textContent=r[0]+(r[1]!=='—'?' · '+r[1]:'');$('an').textContent=s?s.name:'—';$('ac1').textContent=r[0];$('ac2').textContent=r[1];
+          const r=rem(s);$('ba').textContent=r[0]+(r[1]!=='—'?' · '+r[1]:'');$('an').textContent=s?s.name:'—';$('au').textContent=s&&s.user?s.user:'—';$('usr').textContent=s&&s.user?s.user:'—';$('ac1').textContent=r[0];$('ac2').textContent=r[1];
           $('subs').innerHTML=D.subs.map((x,i)=>'<div class="r"'+(i===D.cur?' style="border-color:#4fb3ff"':'')+'><b onclick="selSub('+i+')" style="flex:1">'+esc(x.name)+' ('+fa(x.servers.length)+')</b><button class="s" onclick="delSub('+i+')" style="min-height:36px;padding:0 12px;background:#5a1d1d">حذف</button></div>').join('');
           $('list').innerHTML=s?s.servers.map((x,i)=>'<div class="r" onclick="selSrv('+i+')"'+(i===D.pick?' style="border-color:#4fb3ff"':'')+'><b>'+esc(x.n)+'</b><span>'+ptxt(x)+'</span></div>').join(''):''}
           function testAll(){const s=cs();if(testing||!s||!s.servers.length)return;testing=true;tsub=s;ti=0;s.servers.forEach(x=>x.p=0);drawAll();nextPing()}
@@ -115,7 +131,7 @@ jobs:
           function pingRes(i,ms){tsub.servers[i].p=ms>0?ms:-1;ti=i+1;drawAll();nextPing()}
           function load(){try{const d=JSON.parse(Android.loadDb()||'{}');if(d.subs)D=d}catch(e){}drawAll()}
           function toggle(){if(state==='connected'||state==='connecting'){Android.disconnect();return}
-          const t=target();if(!t){tab(1);msg('اول اشتراک اضافه کنید');return}Android.connect(build(t.l).json)}
+          const t=target();if(!t){tab(1);msg('اول اشتراک اضافه کنید');return}Android.connect(build(t.l).json,t.n)}
           function vpnState(s){state=s.split(':')[0];const g=$('go');g.classList.toggle('on',state==='connected');
           g.textContent=state==='connected'?'قطع':state==='connecting'?'...':'اتصال';
           $('st').textContent={connected:'وصل شد',connecting:'در حال اتصال...',disconnected:'وصل نیستید',error:'خطا: '+s.slice(6)}[state]||s}
@@ -124,8 +140,17 @@ jobs:
           EOF
           cat > $A/java/ir/eftekhar/app/EftVpnService.java <<'EOF'
           package ir.eftekhar.app;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
           import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.drawable.Icon;
           import android.net.VpnService;
+          import android.os.Build;
           import android.os.ParcelFileDescriptor;
           import libv2ray.CoreCallbackHandler;
           import libv2ray.CoreController;
@@ -136,13 +161,35 @@ jobs:
             static volatile String last = "disconnected";
             CoreController core;
             ParcelFileDescriptor pfd;
+            String name = "";
             static void post(String s) { last = s; Listener l = L; if (l != null) l.on(s); }
+            Notification note(String text) {
+              NotificationManager nm = getSystemService(NotificationManager.class);
+              nm.createNotificationChannel(new NotificationChannel("eft", "EFT VPN", NotificationManager.IMPORTANCE_LOW));
+              BitmapFactory.Options o = new BitmapFactory.Options();
+              o.inSampleSize = 8;
+              Bitmap big = BitmapFactory.decodeResource(getResources(), R.drawable.icon, o);
+              PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+              PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, EftVpnService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+              return new Notification.Builder(this, "eft").setSmallIcon(R.drawable.ic_stat).setLargeIcon(big)
+                .setContentTitle("EFT VPN").setContentText(text).setContentIntent(open).setOngoing(true)
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "قطع", stop).build()).build();
+            }
+            void fg(String text) {
+              Notification n = note(text);
+              if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+              else startForeground(1, n);
+            }
             @Override public int onStartCommand(Intent i, int f, int id) {
-              if (i == null || "stop".equals(i.getAction())) { stopAll(); stopSelf(); return START_NOT_STICKY; }
+              if (i == null || "stop".equals(i.getAction())) { quit(); return START_NOT_STICKY; }
               final String cfg = i.getStringExtra("cfg");
+              String n = i.getStringExtra("name");
+              name = n == null ? "" : n;
+              fg("در حال اتصال...");
               new Thread(() -> begin(cfg)).start();
               return START_NOT_STICKY;
             }
+            void quit() { stopAll(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
             void begin(String cfg) {
               post("connecting");
               try {
@@ -160,9 +207,12 @@ jobs:
                 });
                 core.startLoop(cfg, pfd.getFd());
                 if (!core.getIsRunning()) throw new Exception("هسته اجرا نشد");
+                getSystemService(NotificationManager.class).notify(1, note("وصل شد · " + name));
                 post("connected");
               } catch (Throwable e) {
                 stopAll();
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
                 post("error:" + e.getMessage());
               }
             }
@@ -172,7 +222,7 @@ jobs:
               core = null; pfd = null;
               if (!last.startsWith("error")) post("disconnected");
             }
-            @Override public void onRevoke() { stopAll(); stopSelf(); }
+            @Override public void onRevoke() { quit(); }
             @Override public void onDestroy() { stopAll(); }
           }
           EOF
@@ -191,6 +241,7 @@ jobs:
             WebView w;
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
             String pending;
+            String pendingName = "";
             public class Bridge {
               @JavascriptInterface public void saveSrv(String s) { getSharedPreferences("e", 0).edit().putString("srv", s).apply(); }
               @JavascriptInterface public String loadSrv() { return getSharedPreferences("e", 0).getString("srv", "[]"); }
@@ -215,6 +266,8 @@ jobs:
                     String pt = c.getHeaderField("profile-title");
                     if (ui != null) h.put("ui", ui);
                     if (pt != null) h.put("title", pt);
+                    String cd = c.getHeaderField("content-disposition");
+                    if (cd != null) h.put("cd", cd);
                   } catch (Exception e) { err = String.valueOf(e); }
                   final String t = txt, er = err, hh = h.toString();
                   runOnUiThread(() -> w.evaluateJavascript("subLoaded(" + JSONObject.quote(u) + "," + JSONObject.quote(t) + "," + JSONObject.quote(er) + "," + hh + ")", null));
@@ -234,7 +287,7 @@ jobs:
               @JavascriptInterface public void save(String s) { getSharedPreferences("e", 0).edit().putString("l", s).apply(); }
               @JavascriptInterface public String load() { return getSharedPreferences("e", 0).getString("l", ""); }
               @JavascriptInterface public String state() { return EftVpnService.last; }
-              @JavascriptInterface public void connect(String cfg) { runOnUiThread(() -> go(cfg)); }
+              @JavascriptInterface public void connect(String cfg, String nm) { pendingName = nm; runOnUiThread(() -> go(cfg)); }
               @JavascriptInterface public String paste() {
                 android.content.ClipboardManager m = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 if (m == null || !m.hasPrimaryClip() || m.getPrimaryClip().getItemCount() == 0) return "";
@@ -256,13 +309,14 @@ jobs:
               if (p != null) startActivityForResult(p, 2); else run();
             }
             void run() {
-              startService(new Intent(this, EftVpnService.class).putExtra("cfg", pending));
+              startService(new Intent(this, EftVpnService.class).putExtra("cfg", pending).putExtra("name", pendingName));
             }
             @Override protected void onActivityResult(int r, int c, Intent d) {
               if (r == 2 && c == RESULT_OK) run();
             }
             @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
+              if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
               w = new WebView(this);
               w.setBackgroundColor(0xFF070C18);
               w.getSettings().setJavaScriptEnabled(true);
@@ -288,12 +342,16 @@ jobs:
           cat > $A/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <application android:usesCleartextTraffic="true" android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
-              <service android:name=".EftVpnService" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
+              <service android:name=".EftVpnService" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE" android:foregroundServiceType="specialUse">
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn"/>
                 <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
               </service>
             </application>
