@@ -14,9 +14,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.9'}
       - name: Create project
+        env:
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
         run: |
           A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi app/libs
-          echo "https://github.com/${{ github.repository }}/releases/latest/download/version.json" > $A/assets/update.txt
+          echo "https://github.com/$REPO/releases/latest/download/version.json" > $A/assets/update.txt
           LOGO=$(ls *.png | head -1); cp "$LOGO" $A/assets/logo.png; cp "$LOGO" $A/res/drawable-nodpi/icon.png
           mkdir -p $A/res/drawable
           cat > $A/res/drawable/ic_stat.xml <<'EOF'
@@ -534,7 +537,7 @@ jobs:
           android {
             namespace 'ir.eftekhar.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode ${{ github.run_number }}; versionName '1.${{ github.run_number }}'
+            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode __RUN__; versionName '1.__RUN__'
               ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
           }
           dependencies {
@@ -551,6 +554,7 @@ jobs:
           EOF
           echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
           echo "android.useAndroidX=true" > gradle.properties
+          sed -i "s/__RUN__/$RUN/g" app/build.gradle
       - run: gradle assembleRelease
       - name: Sign and publish
         env:
