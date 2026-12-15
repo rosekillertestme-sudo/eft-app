@@ -3,6 +3,8 @@ on: [workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -14,6 +16,7 @@ jobs:
       - name: Create project
         run: |
           A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi app/libs
+          echo "https://github.com/${{ github.repository }}/releases/latest/download/version.json" > $A/assets/update.txt
           LOGO=$(ls *.png | head -1); cp "$LOGO" $A/assets/logo.png; cp "$LOGO" $A/res/drawable-nodpi/icon.png
           mkdir -p $A/res/drawable
           cat > $A/res/drawable/ic_stat.xml <<'EOF'
@@ -44,16 +47,17 @@ jobs:
           <section><h1>اشتراک‌ها</h1><div id="subs" style="display:flex;flex-direction:column;gap:8px"></div>
           <input id="rn" placeholder="نام جدید برای اشتراک انتخاب‌شده"><button onclick="renameSub()">تغییر نام اشتراک</button>
           <div class="m">افزودن: لینک اشتراک (http) یا چند لینک vless، vmess، trojan</div>
-          <button onclick="Android.scan()">اسکن QR</button><button onclick="paste()">چسباندن از کلیپ‌بورد</button>
+          <button onclick="Android.scanCam()">اسکن QR با دوربین</button><button onclick="Android.scanImg()">QR از گالری</button><button onclick="paste()">چسباندن از کلیپ‌بورد</button>
           <textarea id="lk" placeholder="https://... یا vless://..."></textarea><button onclick="saveLink()">افزودن</button>
           <h1>سرورها</h1><div class="m">برای انتخاب دستی روی سرور بزنید</div><button onclick="testAll()">تست پینگ</button>
           <div class="m" id="sv"></div><div id="list" style="display:flex;flex-direction:column;gap:8px"></div></section>
           <section><h1>حساب من</h1><div class="r"><b>نام کاربری</b><span id="au">—</span></div><div class="r"><b>اشتراک</b><span id="an">—</span></div><div class="r"><b>حجم باقی‌مانده</b><span id="ac1">—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span id="ac2">—</span></div>
+          <div class="r"><b>نسخه برنامه</b><span id="ver" dir="ltr">—</span></div><button onclick="checkUpd()">بررسی به‌روزرسانی</button><button id="ib" onclick="Android.installUpdate()" style="display:none">دانلود و نصب نسخه جدید</button><div class="m" id="um"></div>
           <button onclick="location.href='https://t.me/eftvpn'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@eftvpn</div></section>
           <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
           <script>
           const $=i=>document.getElementById(i);let state='disconnected',cfg=null;
-          function tab(n){for(const s of ['section','nav button'])document.querySelectorAll(s).forEach((e,i)=>e.classList.toggle('on',i===n))}
+          function tab(n){try{Android.secure(n===1)}catch(e){}for(const s of ['section','nav button'])document.querySelectorAll(s).forEach((e,i)=>e.classList.toggle('on',i===n))}
           function stream(net,sec,o){const s={network:net,security:sec};
           if(sec==='tls')s.tlsSettings={serverName:o.sni||o.host||undefined,fingerprint:o.fp||'chrome',alpn:o.alpn?o.alpn.split(','):undefined};
           if(sec==='reality')s.realitySettings={serverName:o.sni,fingerprint:o.fp||'chrome',publicKey:o.pbk,shortId:o.sid||'',spiderX:o.spx||''};
@@ -78,7 +82,7 @@ jobs:
           else if(u.protocol==='trojan:')out={protocol:'trojan',settings:{servers:[{address:host,port:+u.port,password:decodeURIComponent(u.username)}]},streamSettings:st};
           else throw new Error('فقط vless، vmess و trojan')}
           out.tag='proxy';
-          return{name,out,json:JSON.stringify({log:{loglevel:'warning'},dns:{servers:['1.1.1.1','8.8.8.8']},
+          return{name,out,json:JSON.stringify({log:{loglevel:'none'},dns:{servers:['1.1.1.1','8.8.8.8']},
           inbounds:[{tag:'tun-in',protocol:'tun',settings:{name:'xray0',MTU:1500,userLevel:0},sniffing:{enabled:true,destOverride:['http','tls','quic']}}],
           outbounds:[out,{protocol:'freedom',tag:'direct'}]})}}
           function saveLink(){try{const r=build($('lk').value);Android.save($('lk').value.trim());load();$('sv').textContent='ذخیره شد: '+(r.name||'بدون نام')}catch(e){$('sv').textContent='خطا: '+e.message}}
@@ -104,13 +108,13 @@ jobs:
           function saveLink(){const t=$('lk').value.trim();if(!t)return;
           if(/^https?:\/\/\S+$/i.test(t)){if(D.subs.some(x=>x.url===t)){msg('این اشتراک قبلاً اضافه شده');return}
           let n=t;try{n=new URL(t).hostname}catch(e){}
-          D.subs.push({url:t,name:n,servers:[],used:0,total:0,exp:0,has:false});D.cur=D.subs.length-1;D.pick=-1;save();drawAll();msg('در حال دریافت...');Android.fetchSub(t)}
+          D.subs.push({url:t,name:n,servers:[],used:0,total:0,exp:0,has:false});D.cur=D.subs.length-1;D.pick=-1;save();drawAll();msg(/^http:/i.test(t)?'هشدار: لینک http رمزنگاری ندارد. در حال دریافت...':'در حال دریافت...');Android.fetchSub(t)}
           else{const s={url:'',name:'کانفیگ دستی',servers:[],used:0,total:0,exp:0,has:false};if(!applySub(s,t,{}))return;
           D.subs.push(s);D.cur=D.subs.length-1;D.pick=-1;save();drawAll();msg(s.servers.length+' سرور ذخیره شد');testAll()}$('lk').value=''}
           function refresh(){const s=cs();if(!s){tab(1);msg('اول اشتراک اضافه کنید');return}if(!s.url){msg('این اشتراک لینک ندارد');return}msg('در حال دریافت...');Android.fetchSub(s.url)}
           function subLoaded(url,txt,err,h){const s=D.subs.find(x=>x.url===url);if(!s)return;if(err){msg('دریافت نشد: '+err);return}
           if(!applySub(s,txt,h))return;if(s===cs())D.pick=-1;save();drawAll();msg(s.servers.length+' سرور دریافت شد');if(s===cs())testAll()}
-          function scanned(t){if(!t){msg('اسکن انجام نشد');return}$('lk').value=t;saveLink()}
+          function scanned(t){if(!t){msg('QR خوانده نشد؛ تصویر واضح‌تری امتحان کنید');return}$('lk').value=t;saveLink()}
           function paste(){const t=Android.paste();if(!t){msg('کلیپ‌بورد خالی است');return}$('lk').value=t;saveLink()}
           function renameSub(){const s=cs(),v=$('rn').value.trim();if(!s||!v){msg('نام جدید را بنویسید');return}s.name=v;s.custom=true;$('rn').value='';save();drawAll();msg('نام تغییر کرد')}
           function selSub(i){D.cur=+i;D.pick=-1;save();drawAll()}
@@ -129,13 +133,18 @@ jobs:
           function nextPing(){const s=tsub;if(ti>=s.servers.length){testing=false;save();msg('تست پینگ تمام شد');drawAll();return}
           msg('تست پینگ '+fa(ti+1)+' از '+fa(s.servers.length));Android.ping(ti,JSON.stringify({log:{loglevel:'none'},outbounds:[build(s.servers[ti].l).out]}))}
           function pingRes(i,ms){tsub.servers[i].p=ms>0?ms:-1;ti=i+1;drawAll();nextPing()}
+          let silent=false;
+          function checkUpd(){silent=false;$('um').textContent='در حال بررسی...';Android.checkUpdate()}
+          function updMsg(t){$('um').textContent=t}
+          function updInfo(j){const u=JSON.parse(j);if(u.err){if(!silent)$('um').textContent='خطا: '+u.err;return}
+          if(u.newer){$('ib').style.display='block';$('um').textContent='نسخه جدید '+(u.name||'')+' موجود است';msg('نسخه جدید موجود است؛ در صفحه حساب من به‌روزرسانی کنید')}else if(!silent)$('um').textContent='برنامه به‌روز است'}
           function load(){try{const d=JSON.parse(Android.loadDb()||'{}');if(d.subs)D=d}catch(e){}drawAll()}
           function toggle(){if(state==='connected'||state==='connecting'){Android.disconnect();return}
           const t=target();if(!t){tab(1);msg('اول اشتراک اضافه کنید');return}Android.connect(build(t.l).json,t.n)}
           function vpnState(s){state=s.split(':')[0];const g=$('go');g.classList.toggle('on',state==='connected');
           g.textContent=state==='connected'?'قطع':state==='connecting'?'...':'اتصال';
           $('st').textContent={connected:'وصل شد',connecting:'در حال اتصال...',disconnected:'وصل نیستید',error:'خطا: '+s.slice(6)}[state]||s}
-          load();vpnState(Android.state());
+          load();vpnState(Android.state());$('ver').textContent=Android.version();setTimeout(()=>{silent=true;Android.checkUpdate()},2000);
           </script></html>
           EOF
           cat > $A/java/ir/eftekhar/app/EftVpnService.java <<'EOF'
@@ -194,7 +203,7 @@ jobs:
               post("connecting");
               try {
                 Builder b = new Builder();
-                b.setSession("EFT VPN").addAddress("10.10.10.1", 24).addRoute("0.0.0.0", 0)
+                b.setSession("EFT VPN").addAddress("10.10.10.1", 24).addRoute("0.0.0.0", 0).addAddress("fd00:10::1", 126).addRoute("::", 0)
                   .addDnsServer("1.1.1.1").addDnsServer("8.8.8.8").setMtu(1500)
                   .addDisallowedApplication(getPackageName());
                 pfd = b.establish();
@@ -243,17 +252,20 @@ jobs:
             String pending;
             String pendingName = "";
             public class Bridge {
-              @JavascriptInterface public void saveSrv(String s) { getSharedPreferences("e", 0).edit().putString("srv", s).apply(); }
-              @JavascriptInterface public String loadSrv() { return getSharedPreferences("e", 0).getString("srv", "[]"); }
-              @JavascriptInterface public void saveSub(String s) { getSharedPreferences("e", 0).edit().putString("sub", s).apply(); }
-              @JavascriptInterface public String loadSub() { return getSharedPreferences("e", 0).getString("sub", ""); }
-              @JavascriptInterface public void saveDb(String s) { getSharedPreferences("e", 0).edit().putString("db", s).apply(); }
-              @JavascriptInterface public String loadDb() { return getSharedPreferences("e", 0).getString("db", "{}"); }
+              @JavascriptInterface public void saveDb(String d) {
+                try { getSharedPreferences("e", 0).edit().putString("db2", enc(d)).remove("db").commit(); } catch (Exception e) {}
+              }
+              @JavascriptInterface public String loadDb() {
+                String v = getSharedPreferences("e", 0).getString("db2", null);
+                if (v != null) { try { return dec(v); } catch (Exception e) { return "{}"; } }
+                return getSharedPreferences("e", 0).getString("db", "{}");
+              }
               @JavascriptInterface public void fetchSub(String u) {
                 new Thread(() -> {
                   String txt = "", err = "";
                   JSONObject h = new JSONObject();
                   try {
+                    if (!u.startsWith("http://") && !u.startsWith("https://")) throw new Exception("آدرس نامعتبر");
                     java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
                     c.setRequestProperty("User-Agent", "v2rayNG/1.10");
                     c.setConnectTimeout(15000); c.setReadTimeout(15000);
@@ -284,8 +296,6 @@ jobs:
                   runOnUiThread(() -> w.evaluateJavascript("pingRes(" + i + "," + m + ")", null));
                 });
               }
-              @JavascriptInterface public void save(String s) { getSharedPreferences("e", 0).edit().putString("l", s).apply(); }
-              @JavascriptInterface public String load() { return getSharedPreferences("e", 0).getString("l", ""); }
               @JavascriptInterface public String state() { return EftVpnService.last; }
               @JavascriptInterface public void connect(String cfg, String nm) { pendingName = nm; runOnUiThread(() -> go(cfg)); }
               @JavascriptInterface public String paste() {
@@ -294,14 +304,153 @@ jobs:
                 CharSequence t = m.getPrimaryClip().getItemAt(0).getText();
                 return t == null ? "" : t.toString();
               }
-              @JavascriptInterface public void scan() {
-                runOnUiThread(() -> com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(MainActivity.this).startScan()
-                  .addOnSuccessListener(c -> w.evaluateJavascript("scanned(" + JSONObject.quote(c.getRawValue() == null ? "" : c.getRawValue()) + ")", null))
-                  .addOnFailureListener(e -> w.evaluateJavascript("scanned('')", null)));
+              @JavascriptInterface public void scanCam() {
+                runOnUiThread(() -> new com.google.zxing.integration.android.IntentIntegrator(MainActivity.this)
+                  .setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
+                  .setBeepEnabled(false).setOrientationLocked(false).setPrompt("QR را داخل کادر قرار دهید").initiateScan());
+              }
+              @JavascriptInterface public void scanImg() {
+                runOnUiThread(() -> startActivityForResult(Intent.createChooser(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), "انتخاب تصویر QR"), 5));
+              }
+              @JavascriptInterface public void secure(boolean on) {
+                runOnUiThread(() -> { if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); });
+              }
+              @JavascriptInterface public String version() {
+                try { android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0); return p.versionName + " (" + p.versionCode + ")"; } catch (Exception e) { return ""; }
+              }
+              @JavascriptInterface public void checkUpdate() {
+                new Thread(() -> {
+                  JSONObject r = new JSONObject();
+                  try {
+                    String src = readAsset("update.txt").trim();
+                    if (!src.startsWith("https://")) throw new Exception("آدرس به‌روزرسانی تنظیم نشده");
+                    JSONObject j = new JSONObject(httpGet(src));
+                    updUrl = j.getString("url"); updSha = j.optString("sha256", "").toLowerCase();
+                    if (!updUrl.startsWith("https://")) throw new Exception("آدرس دانلود امن نیست");
+                    int cur = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                    r.put("newer", j.getLong("code") > cur); r.put("name", j.optString("name", ""));
+                  } catch (Exception e) { try { r.put("err", String.valueOf(e.getMessage())); } catch (Exception x) {} }
+                  final String out = r.toString();
+                  runOnUiThread(() -> w.evaluateJavascript("updInfo(" + JSONObject.quote(out) + ")", null));
+                }).start();
+              }
+              @JavascriptInterface public void installUpdate() {
+                new Thread(() -> {
+                  try {
+                    if (updUrl.isEmpty() || updSha.isEmpty()) throw new Exception("اول بررسی به‌روزرسانی را بزنید");
+                    msgUpd("در حال دانلود...");
+                    java.io.File f = new java.io.File(getCacheDir(), "u.apk");
+                    java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(updUrl).openConnection();
+                    c.setConnectTimeout(20000); c.setReadTimeout(30000);
+                    try (java.io.InputStream in = c.getInputStream(); java.io.OutputStream o = new java.io.FileOutputStream(f)) {
+                      byte[] b = new byte[16384]; int n;
+                      while ((n = in.read(b)) > 0) { o.write(b, 0, n); md.update(b, 0, n); }
+                    }
+                    StringBuilder h = new StringBuilder();
+                    for (byte x : md.digest()) h.append(String.format("%02x", x));
+                    if (!h.toString().equals(updSha)) { f.delete(); throw new Exception("اعتبار فایل (SHA-256) تأیید نشد"); }
+                    installApk(f);
+                  } catch (Exception e) { msgUpd("خطا: " + e.getMessage()); }
+                }).start();
               }
               @JavascriptInterface public void disconnect() {
                 runOnUiThread(() -> startService(new Intent(MainActivity.this, EftVpnService.class).setAction("stop")));
               }
+            }
+            String updUrl = "", updSha = "";
+            void msgUpd(String m) { runOnUiThread(() -> w.evaluateJavascript("updMsg(" + JSONObject.quote(m) + ")", null)); }
+            String readAsset(String n) throws Exception {
+              try (java.io.InputStream i = getAssets().open(n)) { return new String(i.readAllBytes(), "UTF-8"); }
+            }
+            String httpGet(String u) throws Exception {
+              java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+              c.setRequestProperty("User-Agent", "EFT");
+              c.setConnectTimeout(15000); c.setReadTimeout(15000);
+              try (java.io.InputStream i = c.getInputStream()) { return new String(i.readNBytes(65536), "UTF-8"); }
+            }
+            void installApk(java.io.File f) throws Exception {
+              if (!getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName()))));
+                msgUpd("اجازه «نصب برنامه» را بدهید و دوباره بزنید");
+                return;
+              }
+              android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+              int id = pi.createSession(new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+              try (android.content.pm.PackageInstaller.Session s = pi.openSession(id)) {
+                try (java.io.OutputStream o = s.openWrite("app", 0, f.length()); java.io.InputStream i = new java.io.FileInputStream(f)) {
+                  byte[] b = new byte[16384]; int n;
+                  while ((n = i.read(b)) > 0) o.write(b, 0, n);
+                  s.fsync(o);
+                }
+                android.app.PendingIntent pend = android.app.PendingIntent.getBroadcast(this, id, new Intent("ir.eftekhar.app.INSTALL").setPackage(getPackageName()), android.app.PendingIntent.FLAG_MUTABLE);
+                s.commit(pend.getIntentSender());
+              }
+              msgUpd("در حال نصب...");
+            }
+            final android.content.BroadcastReceiver rec = new android.content.BroadcastReceiver() {
+              @Override public void onReceive(android.content.Context c, Intent i) {
+                int st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1);
+                if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                  Intent n = (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
+                  if (n != null) { n.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(n); }
+                } else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                  msgUpd("نصب انجام نشد: " + i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE));
+                }
+              }
+            };
+            String enc(String s) throws Exception {
+              java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+              if (!ks.containsAlias("eft")) {
+                javax.crypto.KeyGenerator g = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore");
+                g.init(new android.security.keystore.KeyGenParameterSpec.Builder("eft", android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                  .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+                g.generateKey();
+              }
+              javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+              c.init(javax.crypto.Cipher.ENCRYPT_MODE, (javax.crypto.SecretKey) ks.getKey("eft", null));
+              byte[] ct = c.doFinal(s.getBytes("UTF-8"));
+              return android.util.Base64.encodeToString(c.getIV(), 2) + ":" + android.util.Base64.encodeToString(ct, 2);
+            }
+            String dec(String s) throws Exception {
+              String[] p = s.split(":");
+              java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+              javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+              c.init(javax.crypto.Cipher.DECRYPT_MODE, (javax.crypto.SecretKey) ks.getKey("eft", null), new javax.crypto.spec.GCMParameterSpec(128, android.util.Base64.decode(p[0], 2)));
+              return new String(c.doFinal(android.util.Base64.decode(p[1], 2)), "UTF-8");
+            }
+            void decodeImg(android.net.Uri u) {
+              new Thread(() -> {
+                String res = "";
+                try {
+                  android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                  o.inJustDecodeBounds = true;
+                  try (java.io.InputStream i = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(i, null, o); }
+                  int sm = 1;
+                  while (o.outWidth / sm > 1600 || o.outHeight / sm > 1600) sm *= 2;
+                  o.inJustDecodeBounds = false; o.inSampleSize = sm;
+                  android.graphics.Bitmap bm;
+                  try (java.io.InputStream i = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(i, null, o); }
+                  int wd = bm.getWidth(), ht = bm.getHeight();
+                  int[] px = new int[wd * ht];
+                  bm.getPixels(px, 0, wd, 0, 0, wd, ht);
+                  com.google.zxing.LuminanceSource ls = new com.google.zxing.RGBLuminanceSource(wd, ht, px);
+                  java.util.Map<com.google.zxing.DecodeHintType, Object> h = new java.util.EnumMap<>(com.google.zxing.DecodeHintType.class);
+                  h.put(com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE);
+                  h.put(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS, java.util.Collections.singletonList(com.google.zxing.BarcodeFormat.QR_CODE));
+                  com.google.zxing.LuminanceSource[] tries = { ls, ls.invert() };
+                  for (com.google.zxing.LuminanceSource t : tries) {
+                    for (int k = 0; k < 2 && res.isEmpty(); k++) {
+                      try {
+                        com.google.zxing.Binarizer bz = k == 0 ? new com.google.zxing.common.HybridBinarizer(t) : new com.google.zxing.common.GlobalHistogramBinarizer(t);
+                        res = new com.google.zxing.MultiFormatReader().decode(new com.google.zxing.BinaryBitmap(bz), h).getText();
+                      } catch (Exception e) {}
+                    }
+                  }
+                } catch (Throwable e) {}
+                final String rr = res;
+                runOnUiThread(() -> w.evaluateJavascript("scanned(" + JSONObject.quote(rr) + ")", null));
+              }).start();
             }
             void go(String cfg) {
               pending = cfg;
@@ -312,19 +461,39 @@ jobs:
               startService(new Intent(this, EftVpnService.class).putExtra("cfg", pending).putExtra("name", pendingName));
             }
             @Override protected void onActivityResult(int r, int c, Intent d) {
+              com.google.zxing.integration.android.IntentResult ir = com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(r, c, d);
+              if (ir != null) {
+                if (ir.getContents() != null) w.evaluateJavascript("scanned(" + JSONObject.quote(ir.getContents()) + ")", null);
+                return;
+              }
+              if (r == 5 && c == RESULT_OK && d != null && d.getData() != null) { decodeImg(d.getData()); return; }
               if (r == 2 && c == RESULT_OK) run();
             }
+
             @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
               if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
               w = new WebView(this);
               w.setBackgroundColor(0xFF070C18);
-              w.getSettings().setJavaScriptEnabled(true);
+              getSharedPreferences("e", 0).edit().remove("l").remove("srv").remove("sub").apply();
+              android.content.IntentFilter fl = new android.content.IntentFilter("ir.eftekhar.app.INSTALL");
+              if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(rec, fl, RECEIVER_NOT_EXPORTED); else registerReceiver(rec, fl);
+              WebSettings ws = w.getSettings();
+              ws.setJavaScriptEnabled(true);
+              ws.setAllowFileAccess(false);
+              ws.setAllowContentAccess(false);
+              ws.setAllowFileAccessFromFileURLs(false);
+              ws.setAllowUniversalAccessFromFileURLs(false);
+              ws.setGeolocationEnabled(false);
+              ws.setSaveFormData(false);
               w.setWebChromeClient(new WebChromeClient());
               w.addJavascriptInterface(new Bridge(), "Android");
               w.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                  try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) {}
+                  String sc = r.getUrl().getScheme();
+                  if ("https".equals(sc) || "http".equals(sc) || "tg".equals(sc) || "tel".equals(sc)) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) {}
+                  }
                   return true;
                 }
               });
@@ -336,17 +505,20 @@ jobs:
               EftVpnService.L = s -> runOnUiThread(() -> w.evaluateJavascript("vpnState(" + JSONObject.quote(s) + ")", null));
               w.loadUrl("file:///android_asset/index.html");
             }
-            @Override protected void onDestroy() { EftVpnService.L = null; super.onDestroy(); }
+            @Override protected void onDestroy() { EftVpnService.L = null; try { unregisterReceiver(rec); } catch (Exception e) {} super.onDestroy(); }
           }
           EOF
           cat > $A/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+            <uses-feature android:name="android.hardware.camera" android:required="false"/>
+            <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-            <application android:usesCleartextTraffic="true" android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-              <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
+            <application android:allowBackup="false" android:usesCleartextTraffic="true" android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
@@ -362,12 +534,13 @@ jobs:
           android {
             namespace 'ir.eftekhar.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2'
+            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode ${{ github.run_number }}; versionName '1.${{ github.run_number }}'
               ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
           }
           dependencies {
             implementation files('libs/libv2ray.aar')
-            implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+            implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+            implementation 'com.google.zxing:core:3.5.3'
           }
           EOF
           cat > settings.gradle <<'EOF'
@@ -378,6 +551,18 @@ jobs:
           EOF
           echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
           echo "android.useAndroidX=true" > gradle.properties
-      - run: gradle assembleDebug
+      - run: gradle assembleRelease
+      - name: Sign and publish
+        env:
+          KS: ${{ secrets.KEYSTORE }}
+        run: |
+          echo "$KS" | base64 -d > /tmp/k.jks
+          SIGN=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          mkdir out
+          $SIGN sign --ks /tmp/k.jks --ks-pass pass:eftvpn123 --out out/EFT-VPN.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          SHA=$(sha256sum out/EFT-VPN.apk | cut -d' ' -f1)
+          URL="https://github.com/${{ github.repository }}/releases/latest/download/EFT-VPN.apk"
+          echo "{\"code\":${{ github.run_number }},\"name\":\"1.${{ github.run_number }}\",\"url\":\"$URL\",\"sha256\":\"$SHA\"}" > out/version.json
+          gh release create "v${{ github.run_number }}" out/EFT-VPN.apk out/version.json --title "EFT VPN ${{ github.run_number }}" --notes "new version"
       - uses: actions/upload-artifact@v4
-        with: {name: EFT-App, path: app/build/outputs/apk/debug/*.apk}
+        with: {name: EFT-VPN, path: out/*}
