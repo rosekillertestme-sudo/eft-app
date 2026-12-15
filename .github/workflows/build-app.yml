@@ -1,8 +1,10 @@
-name: EFT VPN App
+name: EFT App
 on: [workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -11,8 +13,9 @@ jobs:
         with: {gradle-version: '8.9'}
       - name: Create project
         run: |
-          A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi
+          A=app/src/main; mkdir -p $A/assets $A/java/ir/eftekhar/app $A/res/drawable-nodpi app/libs
           LOGO=$(ls *.png | head -1); cp "$LOGO" $A/assets/logo.png; cp "$LOGO" $A/res/drawable-nodpi/icon.png
+          gh release download -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D app/libs --clobber
           cat > $A/assets/index.html <<'EOF'
           <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
           <style>
@@ -21,37 +24,149 @@ jobs:
           button{min-height:48px;border:0;border-radius:14px;font:inherit;font-weight:700;color:#fff;background:#0b63ce}
           .r{display:flex;justify-content:space-between;gap:12px;background:#0f1a2e;border:1px solid #22365c;border-radius:16px;padding:16px}
           .m{color:#9fb3d1;font-size:13px;text-align:center}h1{margin:0;font-size:24px}
-          #go{width:190px;height:190px;border-radius:50%;border:10px solid #12305e;font-size:28px;align-self:center}
+          textarea{background:#0f1a2e;color:#f2f6ff;border:1px solid #22365c;border-radius:14px;padding:12px;font:inherit;min-height:90px;direction:ltr}
+          #go{width:190px;height:190px;border-radius:50%;border:10px solid #12305e;font-size:26px;align-self:center}
+          #go.on{background:#1b9d57;border-color:#145f3a}
           nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:12px;background:#070c18}nav button{flex:1;background:#0f1a2e}nav button.on{background:#0b63ce}
           </style>
           <section class="on"><img src="logo.png" alt="EFT VPN" style="width:150px;height:150px;border-radius:50%;align-self:center">
-          <div class="m">وصل نیستید</div><button id="go" onclick="soon(2)">اتصال</button>
-          <div class="r"><b>بهترین سرور (خودکار)</b><span>—</span></div><div class="r"><b>مانده حساب</b><span>—</span></div></section>
-          <section><h1>سرورها</h1><div class="r"><b>AUTO · کمترین پینگ</b><span>—</span></div>
-          <button onclick="soon(3)">آزمایش پینگ</button><button onclick="soon(3)">افزودن لینک اشتراک</button></section>
+          <div class="m" id="st">وصل نیستید</div><button id="go" onclick="toggle()">اتصال</button>
+          <div class="r"><b>سرور</b><span id="nm">—</span></div><div class="r"><b>مانده حساب</b><span>—</span></div></section>
+          <section><h1>سرورها</h1><div class="m">لینک vless، vmess یا trojan را اینجا بچسبانید</div>
+          <textarea id="lk" placeholder="vless://..."></textarea><button onclick="saveLink()">ذخیره کانفیگ</button>
+          <div class="m" id="sv"></div></section>
           <section><h1>حساب من</h1><div class="r"><b>حجم باقی‌مانده</b><span>—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span>—</span></div>
           <button onclick="location.href='https://t.me/eftvpn'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@eftvpn</div></section>
           <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
           <script>
+          const $=i=>document.getElementById(i);let state='disconnected',cfg=null;
           function tab(n){for(const s of ['section','nav button'])document.querySelectorAll(s).forEach((e,i)=>e.classList.toggle('on',i===n))}
-          function soon(n){alert('این بخش در مرحله '+n+' اضافه می‌شود')}
+          function stream(net,sec,o){const s={network:net,security:sec};
+          if(sec==='tls')s.tlsSettings={serverName:o.sni||o.host||undefined,fingerprint:o.fp||'chrome',alpn:o.alpn?o.alpn.split(','):undefined};
+          if(sec==='reality')s.realitySettings={serverName:o.sni,fingerprint:o.fp||'chrome',publicKey:o.pbk,shortId:o.sid||'',spiderX:o.spx||''};
+          if(net==='ws')s.wsSettings={path:o.path||'/',headers:o.host?{Host:o.host}:{}};
+          if(net==='grpc')s.grpcSettings={serviceName:o.svc||''};return s}
+          function build(link){link=link.trim();let out,name='';
+          if(link.startsWith('vmess://')){const j=JSON.parse(atob(link.slice(8)));name=j.ps||'';
+          const net=j.net||'tcp';if(!['tcp','ws','grpc'].includes(net))throw new Error('نوع '+net+' پشتیبانی نمی‌شود');
+          out={protocol:'vmess',settings:{vnext:[{address:j.add,port:+j.port,users:[{id:j.id,alterId:+j.aid||0,security:j.scy||'auto'}]}]},
+          streamSettings:stream(net,j.tls==='tls'?'tls':'none',{sni:j.sni,host:j.host,path:j.path,svc:j.path,alpn:j.alpn})}}
+          else{const u=new URL(link),p=u.searchParams,net=p.get('type')||'tcp',sec=p.get('security')||'none';
+          name=decodeURIComponent(u.hash.slice(1));const host=u.hostname.replace(/[\[\]]/g,'');
+          if(!u.port)throw new Error('پورت پیدا نشد');
+          if(!['tcp','ws','grpc'].includes(net))throw new Error('نوع '+net+' پشتیبانی نمی‌شود');
+          const st=stream(net,sec,{sni:p.get('sni'),host:p.get('host'),fp:p.get('fp'),alpn:p.get('alpn'),pbk:p.get('pbk'),sid:p.get('sid'),spx:p.get('spx'),path:p.get('path'),svc:p.get('serviceName')});
+          if(u.protocol==='vless:')out={protocol:'vless',settings:{vnext:[{address:host,port:+u.port,users:[{id:decodeURIComponent(u.username),encryption:p.get('encryption')||'none',flow:p.get('flow')||''}]}]},streamSettings:st};
+          else if(u.protocol==='trojan:')out={protocol:'trojan',settings:{servers:[{address:host,port:+u.port,password:decodeURIComponent(u.username)}]},streamSettings:st};
+          else throw new Error('فقط vless، vmess و trojan')}
+          out.tag='proxy';
+          return{name,json:JSON.stringify({log:{loglevel:'warning'},dns:{servers:['1.1.1.1','8.8.8.8']},
+          inbounds:[{tag:'tun-in',protocol:'tun',settings:{name:'xray0',MTU:1500,userLevel:0},sniffing:{enabled:true,destOverride:['http','tls','quic']}}],
+          outbounds:[out,{protocol:'freedom',tag:'direct'}]})}}
+          function saveLink(){try{const r=build($('lk').value);Android.save($('lk').value.trim());load();$('sv').textContent='ذخیره شد: '+(r.name||'بدون نام')}catch(e){$('sv').textContent='خطا: '+e.message}}
+          function load(){const l=Android.load();cfg=null;$('nm').textContent='—';if(l){try{const r=build(l);cfg=r.json;$('nm').textContent=r.name||'کانفیگ من'}catch(e){}}}
+          function toggle(){if(state==='connected'||state==='connecting'){Android.disconnect();return}
+          if(!cfg){tab(1);$('sv').textContent='اول کانفیگ را وارد کنید';return}Android.connect(cfg)}
+          function vpnState(s){state=s.split(':')[0];const g=$('go');g.classList.toggle('on',state==='connected');
+          g.textContent=state==='connected'?'قطع':state==='connecting'?'...':'اتصال';
+          $('st').textContent={connected:'وصل شد',connecting:'در حال اتصال...',disconnected:'وصل نیستید',error:'خطا: '+s.slice(6)}[state]||s}
+          load();vpnState(Android.state());
           </script></html>
+          EOF
+          cat > $A/java/ir/eftekhar/app/EftVpnService.java <<'EOF'
+          package ir.eftekhar.app;
+          import android.content.Intent;
+          import android.net.VpnService;
+          import android.os.ParcelFileDescriptor;
+          import libv2ray.CoreCallbackHandler;
+          import libv2ray.CoreController;
+          import libv2ray.Libv2ray;
+          public class EftVpnService extends VpnService {
+            public interface Listener { void on(String s); }
+            static Listener L;
+            static volatile String last = "disconnected";
+            CoreController core;
+            ParcelFileDescriptor pfd;
+            static void post(String s) { last = s; Listener l = L; if (l != null) l.on(s); }
+            @Override public int onStartCommand(Intent i, int f, int id) {
+              if (i == null || "stop".equals(i.getAction())) { stopAll(); stopSelf(); return START_NOT_STICKY; }
+              final String cfg = i.getStringExtra("cfg");
+              new Thread(() -> begin(cfg)).start();
+              return START_NOT_STICKY;
+            }
+            void begin(String cfg) {
+              post("connecting");
+              try {
+                Builder b = new Builder();
+                b.setSession("EFT VPN").addAddress("10.10.10.1", 24).addRoute("0.0.0.0", 0)
+                  .addDnsServer("1.1.1.1").addDnsServer("8.8.8.8").setMtu(1500)
+                  .addDisallowedApplication(getPackageName());
+                pfd = b.establish();
+                if (pfd == null) throw new Exception("اجازه VPN داده نشد");
+                Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
+                core = Libv2ray.newCoreController(new CoreCallbackHandler() {
+                  public long startup() { return 0; }
+                  public long shutdown() { return 0; }
+                  public long onEmitStatus(long a, String s) { return 0; }
+                });
+                core.startLoop(cfg, pfd.getFd());
+                if (!core.getIsRunning()) throw new Exception("هسته اجرا نشد");
+                post("connected");
+              } catch (Throwable e) {
+                stopAll();
+                post("error:" + e.getMessage());
+              }
+            }
+            void stopAll() {
+              try { if (core != null) core.stopLoop(); } catch (Throwable e) {}
+              try { if (pfd != null) pfd.close(); } catch (Throwable e) {}
+              core = null; pfd = null;
+              if (!last.startsWith("error")) post("disconnected");
+            }
+            @Override public void onRevoke() { stopAll(); stopSelf(); }
+            @Override public void onDestroy() { stopAll(); }
+          }
           EOF
           cat > $A/java/ir/eftekhar/app/MainActivity.java <<'EOF'
           package ir.eftekhar.app;
           import android.app.Activity;
           import android.content.Intent;
           import android.net.Uri;
+          import android.net.VpnService;
           import android.os.Bundle;
           import android.webkit.*;
           import android.widget.FrameLayout;
+          import org.json.JSONObject;
           public class MainActivity extends Activity {
+            WebView w;
+            String pending;
+            public class Bridge {
+              @JavascriptInterface public void save(String s) { getSharedPreferences("e", 0).edit().putString("l", s).apply(); }
+              @JavascriptInterface public String load() { return getSharedPreferences("e", 0).getString("l", ""); }
+              @JavascriptInterface public String state() { return EftVpnService.last; }
+              @JavascriptInterface public void connect(String cfg) { runOnUiThread(() -> go(cfg)); }
+              @JavascriptInterface public void disconnect() {
+                runOnUiThread(() -> startService(new Intent(MainActivity.this, EftVpnService.class).setAction("stop")));
+              }
+            }
+            void go(String cfg) {
+              pending = cfg;
+              Intent p = VpnService.prepare(this);
+              if (p != null) startActivityForResult(p, 2); else run();
+            }
+            void run() {
+              startService(new Intent(this, EftVpnService.class).putExtra("cfg", pending));
+            }
+            @Override protected void onActivityResult(int r, int c, Intent d) {
+              if (r == 2 && c == RESULT_OK) run();
+            }
             @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
-              WebView w = new WebView(this);
+              w = new WebView(this);
               w.setBackgroundColor(0xFF070C18);
               w.getSettings().setJavaScriptEnabled(true);
               w.setWebChromeClient(new WebChromeClient());
+              w.addJavascriptInterface(new Bridge(), "Android");
               w.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                   try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) {}
@@ -63,16 +178,22 @@ jobs:
               f.setFitsSystemWindows(true);
               f.addView(w);
               setContentView(f);
+              EftVpnService.L = s -> runOnUiThread(() -> w.evaluateJavascript("vpnState(" + JSONObject.quote(s) + ")", null));
               w.loadUrl("file:///android_asset/index.html");
             }
+            @Override protected void onDestroy() { EftVpnService.L = null; super.onDestroy(); }
           }
           EOF
           cat > $A/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
             <application android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-              <activity android:name=".MainActivity" android:exported="true">
+              <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
+              <service android:name=".EftVpnService" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
+                <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+              </service>
             </application>
           </manifest>
           EOF
@@ -81,8 +202,10 @@ jobs:
           android {
             namespace 'ir.eftekhar.app'
             compileSdk 35
-            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode 1; versionName '0.1' }
+            defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2'
+              ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
           }
+          dependencies { implementation files('libs/libv2ray.aar') }
           EOF
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -93,4 +216,4 @@ jobs:
           echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
-        with: {name: EFT VPN -App, path: app/build/outputs/apk/debug/*.apk}
+        with: {name: EFT-App, path: app/build/outputs/apk/debug/app-debug.apk}
