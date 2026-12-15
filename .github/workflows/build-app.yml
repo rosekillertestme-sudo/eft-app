@@ -286,6 +286,7 @@ jobs:
           include ':app'
           EOF
           echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
+          echo "android.useAndroidX=true" > gradle.properties
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with: {name: EFT-App, path: app/build/outputs/apk/debug/*.apk}
