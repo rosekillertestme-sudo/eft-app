@@ -33,6 +33,7 @@ jobs:
           <div class="m" id="st">وصل نیستید</div><button id="go" onclick="toggle()">اتصال</button>
           <div class="r"><b>سرور</b><span id="nm">—</span></div><div class="r"><b>مانده حساب</b><span>—</span></div></section>
           <section><h1>سرورها</h1><div class="m">لینک vless، vmess یا trojan را اینجا بچسبانید</div>
+          <button onclick="Android.scan()">اسکن QR</button><button onclick="paste()">چسباندن از کلیپ‌بورد</button>
           <textarea id="lk" placeholder="vless://..."></textarea><button onclick="saveLink()">ذخیره کانفیگ</button>
           <div class="m" id="sv"></div></section>
           <section><h1>حساب من</h1><div class="r"><b>حجم باقی‌مانده</b><span>—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span>—</span></div>
@@ -64,6 +65,8 @@ jobs:
           inbounds:[{tag:'tun-in',protocol:'tun',settings:{name:'xray0',MTU:1500,userLevel:0},sniffing:{enabled:true,destOverride:['http','tls','quic']}}],
           outbounds:[out,{protocol:'freedom',tag:'direct'}]})}}
           function saveLink(){try{const r=build($('lk').value);Android.save($('lk').value.trim());load();$('sv').textContent='ذخیره شد: '+(r.name||'بدون نام')}catch(e){$('sv').textContent='خطا: '+e.message}}
+          function scanned(t){if(!t){$('sv').textContent='اسکن انجام نشد';return}$('lk').value=t;saveLink()}
+          function paste(){const t=Android.paste();if(!t){$('sv').textContent='کلیپ‌بورد خالی است';return}$('lk').value=t;saveLink()}
           function load(){const l=Android.load();cfg=null;$('nm').textContent='—';if(l){try{const r=build(l);cfg=r.json;$('nm').textContent=r.name||'کانفیگ من'}catch(e){}}}
           function toggle(){if(state==='connected'||state==='connecting'){Android.disconnect();return}
           if(!cfg){tab(1);$('sv').textContent='اول کانفیگ را وارد کنید';return}Android.connect(cfg)}
@@ -145,6 +148,17 @@ jobs:
               @JavascriptInterface public String load() { return getSharedPreferences("e", 0).getString("l", ""); }
               @JavascriptInterface public String state() { return EftVpnService.last; }
               @JavascriptInterface public void connect(String cfg) { runOnUiThread(() -> go(cfg)); }
+              @JavascriptInterface public String paste() {
+                android.content.ClipboardManager m = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (m == null || !m.hasPrimaryClip() || m.getPrimaryClip().getItemCount() == 0) return "";
+                CharSequence t = m.getPrimaryClip().getItemAt(0).getText();
+                return t == null ? "" : t.toString();
+              }
+              @JavascriptInterface public void scan() {
+                runOnUiThread(() -> com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(MainActivity.this).startScan()
+                  .addOnSuccessListener(c -> w.evaluateJavascript("scanned(" + JSONObject.quote(c.getRawValue() == null ? "" : c.getRawValue()) + ")", null))
+                  .addOnFailureListener(e -> w.evaluateJavascript("scanned('')", null)));
+              }
               @JavascriptInterface public void disconnect() {
                 runOnUiThread(() -> startService(new Intent(MainActivity.this, EftVpnService.class).setAction("stop")));
               }
@@ -188,6 +202,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <application android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
@@ -205,7 +220,10 @@ jobs:
             defaultConfig { applicationId 'ir.eftekhar.app'; minSdk 26; targetSdk 35; versionCode 2; versionName '0.2'
               ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
           }
-          dependencies { implementation files('libs/libv2ray.aar') }
+          dependencies {
+            implementation files('libs/libv2ray.aar')
+            implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+          }
           EOF
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -216,4 +234,4 @@ jobs:
           echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > build.gradle
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
-        with: {name: EFT-App, path: app/build/outputs/apk/debug/app-debug.apk}
+        with: {name: EFT-App, path: app/build/outputs/apk/debug/*.apk}
