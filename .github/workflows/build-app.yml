@@ -32,10 +32,11 @@ jobs:
           <section class="on"><img src="logo.png" alt="EFT VPN" style="width:150px;height:150px;border-radius:50%;align-self:center">
           <div class="m" id="st">وصل نیستید</div><button id="go" onclick="toggle()">اتصال</button>
           <div class="r"><b>سرور</b><span id="nm">—</span></div><div class="r"><b>مانده حساب</b><span>—</span></div></section>
-          <section><h1>سرورها</h1><div class="m">لینک vless، vmess یا trojan را اینجا بچسبانید</div>
+          <section><h1>سرورها</h1><div class="m">لینک اشتراک (http) یا چند لینک vless، vmess، trojan</div>
           <button onclick="Android.scan()">اسکن QR</button><button onclick="paste()">چسباندن از کلیپ‌بورد</button>
-          <textarea id="lk" placeholder="vless://..."></textarea><button onclick="saveLink()">ذخیره کانفیگ</button>
-          <div class="m" id="sv"></div></section>
+          <textarea id="lk" placeholder="https://... یا vless://..."></textarea><button onclick="saveLink()">ذخیره</button>
+          <button onclick="testAll()">تست پینگ</button><button onclick="refreshSub()">به‌روزرسانی اشتراک</button>
+          <div class="m" id="sv"></div><div id="list" style="display:flex;flex-direction:column;gap:8px"></div></section>
           <section><h1>حساب من</h1><div class="r"><b>حجم باقی‌مانده</b><span>—</span></div><div class="r"><b>روزهای باقی‌مانده</b><span>—</span></div>
           <button onclick="location.href='https://t.me/eftvpn'">پشتیبانی در تلگرام</button><div class="m" dir="ltr">@eftvpn</div></section>
           <nav><button class="on" onclick="tab(0)">اتصال</button><button onclick="tab(1)">سرورها</button><button onclick="tab(2)">حساب من</button></nav>
@@ -61,15 +62,34 @@ jobs:
           else if(u.protocol==='trojan:')out={protocol:'trojan',settings:{servers:[{address:host,port:+u.port,password:decodeURIComponent(u.username)}]},streamSettings:st};
           else throw new Error('فقط vless، vmess و trojan')}
           out.tag='proxy';
-          return{name,json:JSON.stringify({log:{loglevel:'warning'},dns:{servers:['1.1.1.1','8.8.8.8']},
+          return{name,out,json:JSON.stringify({log:{loglevel:'warning'},dns:{servers:['1.1.1.1','8.8.8.8']},
           inbounds:[{tag:'tun-in',protocol:'tun',settings:{name:'xray0',MTU:1500,userLevel:0},sniffing:{enabled:true,destOverride:['http','tls','quic']}}],
           outbounds:[out,{protocol:'freedom',tag:'direct'}]})}}
           function saveLink(){try{const r=build($('lk').value);Android.save($('lk').value.trim());load();$('sv').textContent='ذخیره شد: '+(r.name||'بدون نام')}catch(e){$('sv').textContent='خطا: '+e.message}}
-          function scanned(t){if(!t){$('sv').textContent='اسکن انجام نشد';return}$('lk').value=t;saveLink()}
-          function paste(){const t=Android.paste();if(!t){$('sv').textContent='کلیپ‌بورد خالی است';return}$('lk').value=t;saveLink()}
-          function load(){const l=Android.load();cfg=null;$('nm').textContent='—';if(l){try{const r=build(l);cfg=r.json;$('nm').textContent=r.name||'کانفیگ من'}catch(e){}}}
+          let S=[],sub='',best=-1,testing=false,ti=0;
+          const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+          function msg(t){$('sv').textContent=t}
+          function dec64(t){try{t=t.replace(/-/g,'+').replace(/_/g,'/').replace(/\s/g,'');while(t.length%4)t+='=';return decodeURIComponent(escape(atob(t)))}catch(e){return ''}}
+          function links(t){t=t.trim();if(t.indexOf('://')<0)t=dec64(t)||t;return t.split(/\r?\n/).map(x=>x.trim()).filter(x=>/^(vless|vmess|trojan):\/\//.test(x))}
+          function addAll(text){const out=[];for(const l of links(text)){try{const r=build(l);out.push({n:r.name||'سرور',l,p:0})}catch(e){}}
+          if(!out.length){msg('کانفیگ معتبر پیدا نشد (فقط vless، vmess، trojan با tcp/ws/grpc)');return}
+          S=out;Android.saveSrv(JSON.stringify(S));draw();msg(out.length+' سرور ذخیره شد');testAll()}
+          function saveLink(){const t=$('lk').value.trim();if(!t)return;
+          if(/^https?:\/\//i.test(t)&&t.indexOf('\n')<0){sub=t;Android.saveSub(t);msg('در حال دریافت...');Android.fetchSub(t)}else{sub='';Android.saveSub('');addAll(t)}}
+          function refreshSub(){if(!sub){msg('لینک اشتراک ذخیره نشده');return}msg('در حال دریافت...');Android.fetchSub(sub)}
+          function subLoaded(txt,err){if(err){msg('دریافت نشد: '+err);return}addAll(txt)}
+          function scanned(t){if(!t){msg('اسکن انجام نشد');return}$('lk').value=t;saveLink()}
+          function paste(){const t=Android.paste();if(!t){msg('کلیپ‌بورد خالی است');return}$('lk').value=t;saveLink()}
+          function draw(){$('list').innerHTML=S.map(s=>'<div class="r"><b>'+esc(s.n)+'</b><span>'+(s.p>0?s.p+' ms':s.p<0?'ناموفق':'—')+'</span></div>').join('');pickBest()}
+          function pickBest(){best=-1;let m=1e9;S.forEach((s,i)=>{if(s.p>0&&s.p<m){m=s.p;best=i}});if(best<0&&S.length)best=0;
+          $('nm').textContent=best>=0?S[best].n+(S[best].p>0?' · '+S[best].p+' ms':''):'—'}
+          function testAll(){if(testing||!S.length)return;testing=true;ti=0;S.forEach(s=>s.p=0);draw();nextPing()}
+          function nextPing(){if(ti>=S.length){testing=false;Android.saveSrv(JSON.stringify(S));msg('تست پینگ تمام شد');draw();return}
+          msg('تست پینگ '+(ti+1)+' از '+S.length);Android.ping(ti,JSON.stringify({log:{loglevel:'none'},outbounds:[build(S[ti].l).out]}))}
+          function pingRes(i,ms){S[i].p=ms>0?ms:-1;ti=i+1;draw();nextPing()}
+          function load(){try{S=JSON.parse(Android.loadSrv()||'[]')}catch(e){S=[]}sub=Android.loadSub();draw()}
           function toggle(){if(state==='connected'||state==='connecting'){Android.disconnect();return}
-          if(!cfg){tab(1);$('sv').textContent='اول کانفیگ را وارد کنید';return}Android.connect(cfg)}
+          if(!S.length){tab(1);msg('اول کانفیگ را وارد کنید');return}pickBest();Android.connect(build(S[best].l).json)}
           function vpnState(s){state=s.split(':')[0];const g=$('go');g.classList.toggle('on',state==='connected');
           g.textContent=state==='connected'?'قطع':state==='connecting'?'...':'اتصال';
           $('st').textContent={connected:'وصل شد',connecting:'در حال اتصال...',disconnected:'وصل نیستید',error:'خطا: '+s.slice(6)}[state]||s}
@@ -140,10 +160,44 @@ jobs:
           import android.webkit.*;
           import android.widget.FrameLayout;
           import org.json.JSONObject;
+          import libv2ray.Libv2ray;
           public class MainActivity extends Activity {
             WebView w;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
             String pending;
             public class Bridge {
+              @JavascriptInterface public void saveSrv(String s) { getSharedPreferences("e", 0).edit().putString("srv", s).apply(); }
+              @JavascriptInterface public String loadSrv() { return getSharedPreferences("e", 0).getString("srv", "[]"); }
+              @JavascriptInterface public void saveSub(String s) { getSharedPreferences("e", 0).edit().putString("sub", s).apply(); }
+              @JavascriptInterface public String loadSub() { return getSharedPreferences("e", 0).getString("sub", ""); }
+              @JavascriptInterface public void fetchSub(String u) {
+                new Thread(() -> {
+                  String txt = "", err = "";
+                  try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                    c.setRequestProperty("User-Agent", "v2rayNG/1.10");
+                    c.setConnectTimeout(15000); c.setReadTimeout(15000);
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                    txt = o.toString("UTF-8");
+                  } catch (Exception e) { err = String.valueOf(e); }
+                  final String t = txt, er = err;
+                  runOnUiThread(() -> w.evaluateJavascript("subLoaded(" + JSONObject.quote(t) + "," + JSONObject.quote(er) + ")", null));
+                }).start();
+              }
+              @JavascriptInterface public void ping(int i, String cfg) {
+                pool.execute(() -> {
+                  long ms;
+                  try {
+                    Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
+                    ms = Libv2ray.measureOutboundDelay(cfg, "https://www.gstatic.com/generate_204");
+                  } catch (Throwable e) { ms = -1; }
+                  final long m = ms;
+                  runOnUiThread(() -> w.evaluateJavascript("pingRes(" + i + "," + m + ")", null));
+                });
+              }
               @JavascriptInterface public void save(String s) { getSharedPreferences("e", 0).edit().putString("l", s).apply(); }
               @JavascriptInterface public String load() { return getSharedPreferences("e", 0).getString("l", ""); }
               @JavascriptInterface public String state() { return EftVpnService.last; }
@@ -201,7 +255,7 @@ jobs:
           cat > $A/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <application android:usesCleartextTraffic="true" android:label="EFT" android:icon="@drawable/icon" android:supportsRtl="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
